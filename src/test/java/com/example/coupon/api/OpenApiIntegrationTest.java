@@ -35,6 +35,8 @@ class OpenApiIntegrationTest {
         given().when().get("/swagger/discount-coupons-api-0.1.yml")
                 .then().statusCode(200)
                 .body(containsString("openapi:"))
-                .body(containsString("/api/coupons"));
+                .body(containsString("/api/coupons"))
+                // redeem operation exposes the X-Forwarded-For header as a fillable parameter
+                .body(containsString("X-Forwarded-For"));
     }
 }

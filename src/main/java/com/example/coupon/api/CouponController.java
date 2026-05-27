@@ -20,6 +20,8 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -77,7 +79,15 @@ public class CouponController {
     @Post(value = "/{code}/redemptions", consumes = MediaType.APPLICATION_JSON, produces = MediaType.APPLICATION_JSON)
     @Operation(summary = "Redeem a coupon",
             description = "Atomically claims one use for a user (first-come-first-served). "
-                    + "The caller's country is resolved from the request IP (X-Forwarded-For).")
+                    + "The caller's country is resolved from the request IP (X-Forwarded-For).",
+            parameters = @Parameter(
+                    name = "X-Forwarded-For",
+                    in = ParameterIn.HEADER,
+                    required = false,
+                    description = "Originating client IP, used to resolve the caller's country. "
+                            + "Falls back to the socket address when absent.",
+                    example = "188.146.0.1",
+                    schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "201", description = "Redeemed",
             content = @Content(schema = @Schema(implementation = RedemptionResponse.class)))
     @ApiResponse(responseCode = "403", description = "Caller's country is not allowed or could not be determined",
