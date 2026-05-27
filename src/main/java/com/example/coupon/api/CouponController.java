@@ -9,6 +9,7 @@ import com.example.coupon.domain.Coupon;
 import com.example.coupon.domain.CouponService;
 import com.example.coupon.domain.RedemptionResult;
 import com.example.coupon.geo.ClientIpResolver;
+import com.example.coupon.geo.GeoLocationService;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MediaType;
@@ -33,6 +34,9 @@ import java.net.URI;
 /**
  * Coupon REST API. Runs on the blocking executor because the handlers perform blocking
  * JDBC/transactional work and must not occupy the Netty event loop.
+ *
+ * <p>The caller's country is resolved here (outside any transaction) and passed to the service,
+ * so a geolocation call never holds a database connection.</p>
  */
 @Controller("/api/coupons")
 @ExecuteOn(TaskExecutors.BLOCKING)
@@ -42,13 +46,16 @@ public class CouponController {
     private final CouponService couponService;
     private final CouponMapper couponMapper;
     private final ClientIpResolver clientIpResolver;
+    private final GeoLocationService geoLocationService;
 
     public CouponController(CouponService couponService,
                             CouponMapper couponMapper,
-                            ClientIpResolver clientIpResolver) {
+                            ClientIpResolver clientIpResolver,
+                            GeoLocationService geoLocationService) {
         this.couponService = couponService;
         this.couponMapper = couponMapper;
         this.clientIpResolver = clientIpResolver;
+        this.geoLocationService = geoLocationService;
     }
 
     @Post(consumes = MediaType.APPLICATION_JSON, produces = MediaType.APPLICATION_JSON)
@@ -100,7 +107,8 @@ public class CouponController {
                                                    @Body @Valid RedeemCouponRequest request,
                                                    HttpRequest<?> httpRequest) {
         String clientIp = clientIpResolver.resolve(httpRequest);
-        RedemptionResult result = couponService.redeem(code, request.userId(), clientIp);
+        String callerCountry = geoLocationService.resolveCountryCode(clientIp).orElse(null);
+        RedemptionResult result = couponService.redeem(code, request.userId(), callerCountry);
         return HttpResponse.created(couponMapper.toRedemptionResponse(result));
     }
 }

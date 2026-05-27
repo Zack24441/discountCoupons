@@ -102,15 +102,6 @@ class CouponApiIntegrationTest {
     }
 
     @Test
-    void createCoupon_withExcessiveMaxUses_returnsValidationError() {
-        given().contentType(JSON).body("""
-                {"code":"BIGONE","country":"PL","maxUses":2000000}""")
-                .when().post("/api/coupons")
-                .then().statusCode(400)
-                .body("code", equalTo("VALIDATION_ERROR"));
-    }
-
-    @Test
     void redeem_withForbiddenCharactersInUserId_returnsValidationError() {
         given().contentType(JSON)
                 .body("""

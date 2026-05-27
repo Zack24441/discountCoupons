@@ -80,12 +80,12 @@ Base path: `/api/coupons`.
 
 ### Input constraints
 
-| Field      | Rules                                                                  |
-|------------|------------------------------------------------------------------------|
-| `code`     | 3–64 chars; letters, digits, `-`, `_` (case-insensitive, unique)       |
-| `country`  | ISO 3166-1 alpha-2 (two letters)                                       |
-| `maxUses`  | integer, 1–1,000,000                                                    |
-| `userId`   | ≤128 chars; letters, digits, `-` `_` `.` `@`                           |
+| Field      | Rules                                                            |
+|------------|------------------------------------------------------------------|
+| `code`     | 3–64 chars; letters, digits, `-`, `_` (case-insensitive, unique) |
+| `country`  | ISO 3166-1 alpha-2 (two letters)                                 |
+| `maxUses`  | positive integer                                                 |
+| `userId`   | ≤128 chars; letters, digits, `-` `_` `.` `@`                     |
 
 These constraints are encoded in the OpenAPI schema, so Swagger UI surfaces and enforces them.
 Violations return `400` with code `VALIDATION_ERROR`.
@@ -176,10 +176,13 @@ See `src/main/resources/db/migration/V1__init_coupon_schema.sql`.
   (no network — removing the per-request latency, rate limit and availability dependency of a remote
   API), and only falls back to **ip-api.com** for IPs the local database doesn't know. The fallback
   caches successful lookups (Caffeine, TTL + bounded size; failures aren't cached) to minimise remote
-  calls. Any failure degrades to "country unknown"; whether that rejects a country-restricted coupon
-  is configurable (`geo.reject-when-country-unknown`, default `true`). The abstraction keeps the
-  country rules trivially testable by mocking, and makes swapping in an edge-provided country header
-  (e.g. Cloudflare `CF-IPCountry`) a one-class change.
+  calls (TTL + bounded size; failures aren't cached), with a short connect/read timeout and one
+  retry so a slow third party can't stall a request. Any failure degrades to "country unknown";
+  whether that rejects a country-restricted coupon is configurable (`geo.reject-when-country-unknown`,
+  default `true`). The country is resolved in the web adapter and passed into the service, so the
+  geolocation lookup never happens while a database transaction/connection is held. The abstraction
+  keeps the country rules trivially testable by mocking, and makes swapping in an edge-provided
+  country header (e.g. Cloudflare `CF-IPCountry`) a one-class change.
 - **Typed, exhaustive error mapping.** Domain failures are a `sealed` exception hierarchy; the HTTP
   mapping is an exhaustive `switch`, so adding a failure type without mapping it is a compile error.
 - **Off the event loop.** Controller handlers run on the blocking executor

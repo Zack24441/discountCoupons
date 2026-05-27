@@ -3,10 +3,11 @@ package com.example.coupon.geo;
 import com.maxmind.db.CHMCache;
 import com.maxmind.geoip2.DatabaseReader;
 import com.maxmind.geoip2.model.CountryResponse;
+import com.maxmind.geoip2.record.Country;
+import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Value;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,10 +24,11 @@ import java.util.zip.GZIPInputStream;
  * Lookups are fully in-process — no network call — which removes the per-request latency, rate
  * limit and availability dependency of a remote provider.
  *
- * <p>If the database can't be loaded the service degrades to {@link Optional#empty()} so the
+ * <p>{@code @Context} so the (one-off) database load happens at startup rather than on the first
+ * request. If the database can't be loaded the service degrades to {@link Optional#empty()} so the
  * application still starts and the configured fallback provider takes over.</p>
  */
-@Singleton
+@Context
 @Named("mmdb")
 public class MmdbGeoLocationService implements GeoLocationService {
 
@@ -69,8 +71,8 @@ public class MmdbGeoLocationService implements GeoLocationService {
         try {
             return reader.tryCountry(address)
                     .map(CountryResponse::getCountry)
-                    .map(c -> c.getIsoCode())
-                    .filter(code -> code != null && !code.isBlank())
+                    .map(Country::getIsoCode)
+                    .filter(code -> !code.isBlank())
                     .map(code -> code.toUpperCase(Locale.ROOT));
         } catch (Exception e) {
             LOG.debug("GeoIP lookup failed for {}: {}", ipAddress, e.getMessage());
@@ -79,11 +81,16 @@ public class MmdbGeoLocationService implements GeoLocationService {
     }
 
     /**
-     * Parses an IPv4/IPv6 literal without ever triggering a DNS lookup (the value can come from a
-     * client-controlled header). Non-literals return {@code null}.
+     * Parses an IPv4/IPv6 literal without ever performing a DNS lookup (the value may come from a
+     * client-controlled header). Only a numeric IPv4 ({@code [0-9.]}) or a colon-bearing IPv6
+     * literal is accepted; anything else — including all-hex hostnames like {@code cafe} or
+     * {@code dead.beef} — returns {@code null} before reaching {@link InetAddress#getByName}, so it
+     * can never trigger name resolution.
      */
     private static InetAddress parseLiteral(String value) {
-        if (!value.matches("[0-9A-Fa-f.:]+")) {
+        boolean ipv4 = value.indexOf('.') >= 0 && value.matches("[0-9.]+");
+        boolean ipv6 = value.indexOf(':') >= 0 && value.matches("[0-9A-Fa-f:.]+");
+        if (!ipv4 && !ipv6) {
             return null;
         }
         try {

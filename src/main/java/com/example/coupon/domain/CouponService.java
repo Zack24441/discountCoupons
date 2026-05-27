@@ -5,17 +5,16 @@ import com.example.coupon.domain.exception.CouponExhaustedException;
 import com.example.coupon.domain.exception.CouponNotFoundException;
 import com.example.coupon.domain.exception.CountryNotAllowedException;
 import com.example.coupon.domain.exception.DuplicateCouponCodeException;
-import com.example.coupon.geo.GeoLocationService;
 import com.example.coupon.geo.GeoProperties;
 import com.example.coupon.repository.CouponRedemptionRepository;
 import com.example.coupon.repository.CouponRepository;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.transaction.annotation.Transactional;
 import jakarta.inject.Singleton;
 
 import java.sql.SQLException;
 import java.util.Locale;
-import java.util.Optional;
 
 /**
  * Business logic for creating and redeeming coupons.
@@ -27,8 +26,8 @@ import java.util.Optional;
  *   <li>code uniqueness and one-redemption-per-user are enforced by UNIQUE constraints,
  *       which also act as race-safe backstops behind the friendly pre-checks.</li>
  * </ul>
- * READ COMMITTED isolation is sufficient because the conditional UPDATE re-evaluates its guard
- * against the latest committed row under a row lock.</p>
+ * The caller's country is resolved <em>before</em> entering {@link #redeem} (in the web adapter),
+ * so no external geolocation call is ever made while a database transaction/connection is held.</p>
  */
 @Singleton
 public class CouponService {
@@ -38,16 +37,13 @@ public class CouponService {
 
     private final CouponRepository couponRepository;
     private final CouponRedemptionRepository redemptionRepository;
-    private final GeoLocationService geoLocationService;
     private final GeoProperties geoProperties;
 
     public CouponService(CouponRepository couponRepository,
                          CouponRedemptionRepository redemptionRepository,
-                         GeoLocationService geoLocationService,
                          GeoProperties geoProperties) {
         this.couponRepository = couponRepository;
         this.redemptionRepository = redemptionRepository;
-        this.geoLocationService = geoLocationService;
         this.geoProperties = geoProperties;
     }
 
@@ -74,13 +70,17 @@ public class CouponService {
                 .orElseThrow(() -> new CouponNotFoundException(rawCode));
     }
 
+    /**
+     * Redeems a coupon for a user. {@code callerCountry} is the ISO country code already resolved
+     * from the caller's IP ({@code null} when it could not be determined).
+     */
     @Transactional
-    public RedemptionResult redeem(String rawCode, String userId, String clientIp) {
+    public RedemptionResult redeem(String rawCode, String userId, @Nullable String callerCountry) {
         String code = normalize(rawCode);
         Coupon coupon = couponRepository.findByCode(code)
                 .orElseThrow(() -> new CouponNotFoundException(rawCode));
 
-        verifyCountryAllowed(coupon, clientIp);
+        verifyCountryAllowed(coupon, callerCountry);
 
         CouponRedemption redemption = recordRedemption(coupon, userId, code);
 
@@ -93,16 +93,15 @@ public class CouponService {
         return new RedemptionResult(updated, redemption);
     }
 
-    private void verifyCountryAllowed(Coupon coupon, String clientIp) {
-        Optional<String> callerCountry = geoLocationService.resolveCountryCode(clientIp);
-        if (callerCountry.isEmpty()) {
+    private void verifyCountryAllowed(Coupon coupon, @Nullable String callerCountry) {
+        if (callerCountry == null) {
             if (geoProperties.isRejectWhenCountryUnknown()) {
                 throw CountryNotAllowedException.undetermined(coupon.country());
             }
             return;
         }
-        if (!coupon.country().equalsIgnoreCase(callerCountry.get())) {
-            throw CountryNotAllowedException.mismatch(coupon.country(), callerCountry.get());
+        if (!coupon.country().equalsIgnoreCase(callerCountry)) {
+            throw CountryNotAllowedException.mismatch(coupon.country(), callerCountry);
         }
     }
 

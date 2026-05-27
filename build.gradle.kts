@@ -31,6 +31,7 @@ dependencies {
     implementation("io.micronaut.flyway:micronaut-flyway")
     implementation("io.micronaut.validation:micronaut-validation")
     implementation("io.micronaut:micronaut-http-client")
+    implementation("io.micronaut:micronaut-retry")
     implementation("org.mapstruct:mapstruct:$mapstructVersion")
     implementation("com.maxmind.geoip2:geoip2:4.2.1")
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")

@@ -1,7 +1,6 @@
 package com.example.coupon.api.dto;
 
 import io.micronaut.serde.annotation.Serdeable;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -24,7 +23,6 @@ public record CreateCouponRequest(
 
         @NotNull
         @Positive
-        @Max(value = 1_000_000, message = "must not exceed 1000000")
         Integer maxUses
 ) {
 }

@@ -5,7 +5,6 @@ import com.example.coupon.domain.exception.CouponExhaustedException;
 import com.example.coupon.domain.exception.CouponNotFoundException;
 import com.example.coupon.domain.exception.CountryNotAllowedException;
 import com.example.coupon.domain.exception.DuplicateCouponCodeException;
-import com.example.coupon.geo.GeoLocationService;
 import com.example.coupon.geo.GeoProperties;
 import com.example.coupon.repository.CouponRedemptionRepository;
 import com.example.coupon.repository.CouponRepository;
@@ -27,14 +26,12 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class CouponServiceTest {
 
     private CouponRepository couponRepository;
     private CouponRedemptionRepository redemptionRepository;
-    private GeoLocationService geoLocationService;
     private GeoProperties geoProperties;
     private CouponService service;
 
@@ -42,9 +39,8 @@ class CouponServiceTest {
     void setUp() {
         couponRepository = mock(CouponRepository.class);
         redemptionRepository = mock(CouponRedemptionRepository.class);
-        geoLocationService = mock(GeoLocationService.class);
         geoProperties = new GeoProperties(); // default: rejectWhenCountryUnknown = true
-        service = new CouponService(couponRepository, redemptionRepository, geoLocationService, geoProperties);
+        service = new CouponService(couponRepository, redemptionRepository, geoProperties);
     }
 
     // --- createCoupon ---
@@ -82,22 +78,20 @@ class CouponServiceTest {
         assertThrows(DuplicateCouponCodeException.class, () -> service.createCoupon("WIOSNA", "PL", 3));
     }
 
-    // --- redeem ---
+    // --- redeem (callerCountry is resolved by the web adapter and passed in) ---
 
     @Test
-    void redeem_unknownCode_throwsNotFound_beforeTouchingGeo() {
+    void redeem_unknownCode_throwsNotFound() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.empty());
 
-        assertThrows(CouponNotFoundException.class, () -> service.redeem("wiosna", "user-1", "1.2.3.4"));
-        verifyNoInteractions(geoLocationService);
+        assertThrows(CouponNotFoundException.class, () -> service.redeem("wiosna", "user-1", "PL"));
     }
 
     @Test
     void redeem_countryMismatch_throws_andDoesNotConsumeUsage() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 0)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.of("US"));
 
-        assertThrows(CountryNotAllowedException.class, () -> service.redeem("WIOSNA", "user-1", "1.2.3.4"));
+        assertThrows(CountryNotAllowedException.class, () -> service.redeem("WIOSNA", "user-1", "US"));
         verify(redemptionRepository, never()).save(any());
         verify(couponRepository, never()).incrementUsageIfAvailable(anyLong());
     }
@@ -105,22 +99,20 @@ class CouponServiceTest {
     @Test
     void redeem_countryUndetermined_isRejectedByDefault() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 0)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.empty());
 
-        assertThrows(CountryNotAllowedException.class, () -> service.redeem("WIOSNA", "user-1", "1.2.3.4"));
+        assertThrows(CountryNotAllowedException.class, () -> service.redeem("WIOSNA", "user-1", null));
     }
 
     @Test
     void redeem_countryUndetermined_isAllowed_whenConfiguredLenient() {
         geoProperties.setRejectWhenCountryUnknown(false);
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 0)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.empty());
         when(redemptionRepository.existsByCouponIdAndUserId(1L, "user-1")).thenReturn(false);
         when(redemptionRepository.save(any())).thenAnswer(inv -> withId((CouponRedemption) inv.getArgument(0)));
         when(couponRepository.incrementUsageIfAvailable(1L)).thenReturn(1L);
         when(couponRepository.findById(1L)).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 1)));
 
-        RedemptionResult result = service.redeem("WIOSNA", "user-1", "1.2.3.4");
+        RedemptionResult result = service.redeem("WIOSNA", "user-1", null);
 
         assertEquals(1, result.coupon().currentUses());
     }
@@ -128,10 +120,9 @@ class CouponServiceTest {
     @Test
     void redeem_alreadyRedeemedByUser_throws_andDoesNotConsumeUsage() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 0)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.of("PL"));
         when(redemptionRepository.existsByCouponIdAndUserId(1L, "user-1")).thenReturn(true);
 
-        assertThrows(CouponAlreadyRedeemedException.class, () -> service.redeem("WIOSNA", "user-1", "1.2.3.4"));
+        assertThrows(CouponAlreadyRedeemedException.class, () -> service.redeem("WIOSNA", "user-1", "PL"));
         verify(redemptionRepository, never()).save(any());
         verify(couponRepository, never()).incrementUsageIfAvailable(anyLong());
     }
@@ -139,35 +130,33 @@ class CouponServiceTest {
     @Test
     void redeem_uniqueViolationOnInsert_throwsAlreadyRedeemed_andDoesNotConsumeUsage() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 0)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.of("PL"));
         when(redemptionRepository.existsByCouponIdAndUserId(1L, "user-1")).thenReturn(false);
         when(redemptionRepository.save(any())).thenThrow(uniqueViolation());
 
-        assertThrows(CouponAlreadyRedeemedException.class, () -> service.redeem("WIOSNA", "user-1", "1.2.3.4"));
+        assertThrows(CouponAlreadyRedeemedException.class, () -> service.redeem("WIOSNA", "user-1", "PL"));
         verify(couponRepository, never()).incrementUsageIfAvailable(anyLong());
     }
 
     @Test
     void redeem_whenExhausted_throwsExhausted() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 2, 2)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.of("PL"));
         when(redemptionRepository.existsByCouponIdAndUserId(1L, "user-1")).thenReturn(false);
         when(redemptionRepository.save(any())).thenAnswer(inv -> withId((CouponRedemption) inv.getArgument(0)));
         when(couponRepository.incrementUsageIfAvailable(1L)).thenReturn(0L);
 
-        assertThrows(CouponExhaustedException.class, () -> service.redeem("WIOSNA", "user-1", "1.2.3.4"));
+        assertThrows(CouponExhaustedException.class, () -> service.redeem("WIOSNA", "user-1", "PL"));
     }
 
     @Test
     void redeem_success_savesRedemptionThenIncrements_andReturnsUpdatedCoupon() {
         when(couponRepository.findByCode("WIOSNA")).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 2)));
-        when(geoLocationService.resolveCountryCode("1.2.3.4")).thenReturn(Optional.of("pl")); // lower-case from provider
         when(redemptionRepository.existsByCouponIdAndUserId(1L, "user-1")).thenReturn(false);
         when(redemptionRepository.save(any())).thenAnswer(inv -> withId((CouponRedemption) inv.getArgument(0)));
         when(couponRepository.incrementUsageIfAvailable(1L)).thenReturn(1L);
         when(couponRepository.findById(1L)).thenReturn(Optional.of(coupon(1, "WIOSNA", "PL", 5, 3)));
 
-        RedemptionResult result = service.redeem("wiosna", "user-1", "1.2.3.4");
+        // lower-case caller country exercises the case-insensitive comparison
+        RedemptionResult result = service.redeem("wiosna", "user-1", "pl");
 
         assertEquals(3, result.coupon().currentUses());
         assertEquals("user-1", result.redemption().userId());
