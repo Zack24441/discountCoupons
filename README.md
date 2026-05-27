@@ -14,6 +14,8 @@ behave correctly in a concurrent, multi-instance production environment.
   can redeem a given coupon only once.
 - **Distinct, machine-readable failures** — unknown code, disallowed country, exhausted coupon, and
   already-redeemed each return a specific HTTP status and error code.
+- **Interactive API docs** — Swagger UI at `/swagger-ui`, from an OpenAPI spec generated at compile
+  time (no runtime overhead).
 
 ## Tech stack
 
@@ -24,6 +26,7 @@ behave correctly in a concurrent, multi-instance production environment.
 | Schema migrations  | Flyway                                                              |
 | DTO ↔ domain       | MapStruct                                                          |
 | Build              | Gradle (Kotlin DSL)                                                 |
+| API docs           | OpenAPI 3 (compile-time `micronaut-openapi`) + Swagger UI           |
 | Unit tests         | JUnit 5 + Mockito                                                   |
 | Integration tests  | REST Assured + Testcontainers (auto-managed by Micronaut Test Resources) |
 
@@ -59,6 +62,16 @@ docker compose up --build
 The packaged JAR (no Test Resources) reads its datasource from the env vars wired in
 `docker-compose.yml`. In a real deployment provide `DATASOURCES_DEFAULT_URL`,
 `DATASOURCES_DEFAULT_USERNAME`, `DATASOURCES_DEFAULT_PASSWORD`.
+
+## API docs (Swagger UI)
+
+With the app running, open **`http://localhost:8080/swagger-ui`** to explore and call every endpoint
+from the browser. The OpenAPI spec is generated at compile time by `micronaut-openapi` (driven by
+`openapi.properties`) and served at `/swagger/discount-coupons-api-0.1.yml`; the UI assets are bundled
+locally, so it works offline.
+
+> Tip: to test the country restriction from Swagger UI, add an `X-Forwarded-For` header with a public
+> IP from the coupon's country on the redeem request.
 
 ## API
 
