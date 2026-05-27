@@ -90,6 +90,34 @@ class CouponApiIntegrationTest {
     }
 
     @Test
+    void createCoupon_withForbiddenCharactersInCode_returnsValidationError() {
+        given().contentType(JSON).body("""
+                {"code":"WIO SNA!","country":"PL","maxUses":2}""")
+                .when().post("/api/coupons")
+                .then().statusCode(400)
+                .body("code", equalTo("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void createCoupon_withExcessiveMaxUses_returnsValidationError() {
+        given().contentType(JSON).body("""
+                {"code":"BIGONE","country":"PL","maxUses":2000000}""")
+                .when().post("/api/coupons")
+                .then().statusCode(400)
+                .body("code", equalTo("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void redeem_withForbiddenCharactersInUserId_returnsValidationError() {
+        given().contentType(JSON)
+                .body("""
+                        {"userId":"bad user/1"}""")
+                .when().post("/api/coupons/anything/redemptions")
+                .then().statusCode(400)
+                .body("code", equalTo("VALIDATION_ERROR"));
+    }
+
+    @Test
     void redeem_happyPath_incrementsUsage() {
         createCoupon("SUMMER", "PL", 5);
         when(geoLocationService.resolveCountryCode(anyString())).thenReturn(Optional.of("PL"));

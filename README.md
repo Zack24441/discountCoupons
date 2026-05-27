@@ -77,6 +77,18 @@ locally, so it works offline.
 
 Base path: `/api/coupons`.
 
+### Input constraints
+
+| Field      | Rules                                                                  |
+|------------|------------------------------------------------------------------------|
+| `code`     | 3–64 chars; letters, digits, `-`, `_` (case-insensitive, unique)       |
+| `country`  | ISO 3166-1 alpha-2 (two letters)                                       |
+| `maxUses`  | integer, 1–1,000,000                                                    |
+| `userId`   | ≤128 chars; letters, digits, `-` `_` `.` `@`                           |
+
+These constraints are encoded in the OpenAPI schema, so Swagger UI surfaces and enforces them.
+Violations return `400` with code `VALIDATION_ERROR`.
+
 ### Create a coupon — `POST /api/coupons`
 
 ```bash
