@@ -1,7 +1,9 @@
 package com.example.coupon.api;
 
+import com.example.coupon.geo.FallbackGeoLocationService;
 import com.example.coupon.geo.GeoLocationService;
 import com.example.coupon.repository.CouponRedemptionRepository;
+import io.micronaut.context.annotation.Primary;
 import com.example.coupon.repository.CouponRepository;
 import io.micronaut.runtime.server.EmbeddedServer;
 import io.micronaut.test.annotation.MockBean;
@@ -39,7 +41,8 @@ class CouponApiIntegrationTest {
     @Inject
     GeoLocationService geoLocationService;
 
-    @MockBean(GeoLocationService.class)
+    @MockBean(FallbackGeoLocationService.class)
+    @Primary
     GeoLocationService mockGeoLocationService() {
         return mock(GeoLocationService.class);
     }

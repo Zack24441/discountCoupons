@@ -25,6 +25,7 @@ behave correctly in a concurrent, multi-instance production environment.
 | Persistence        | PostgreSQL via Micronaut Data JDBC + HikariCP                       |
 | Schema migrations  | Flyway                                                              |
 | DTO ↔ domain       | MapStruct                                                          |
+| Geolocation        | Local DB-IP Lite (MaxMind format, in-process) → cached ip-api.com fallback |
 | Build              | Gradle (Kotlin DSL)                                                 |
 | API docs           | OpenAPI 3 (compile-time `micronaut-openapi`) + Swagger UI           |
 | Unit tests         | JUnit 5 + Mockito                                                   |
@@ -170,10 +171,15 @@ See `src/main/resources/db/migration/V1__init_coupon_schema.sql`.
   `ALREADY_REDEEMED`). Redemption is inserted *before* the counter is incremented, all in one
   transaction, so a caller that loses the race for the last use is fully rolled back — no orphaned
   redemption, no consumed-and-released slot.
-- **Geolocation is abstracted.** `GeoLocationService` hides the provider (ip-api.com via a Micronaut
-  declarative `@Client`). Any provider failure degrades to "country unknown" instead of crashing a
-  request; whether an unknown country is rejected is configurable (`geo.reject-when-country-unknown`,
-  default `true`). The abstraction also makes the country rules trivially testable by mocking.
+- **Geolocation: local-first, remote fallback.** `GeoLocationService` is the abstraction; the
+  `@Primary` implementation resolves the country from a **bundled DB-IP Lite database in-process**
+  (no network — removing the per-request latency, rate limit and availability dependency of a remote
+  API), and only falls back to **ip-api.com** for IPs the local database doesn't know. The fallback
+  caches successful lookups (Caffeine, TTL + bounded size; failures aren't cached) to minimise remote
+  calls. Any failure degrades to "country unknown"; whether that rejects a country-restricted coupon
+  is configurable (`geo.reject-when-country-unknown`, default `true`). The abstraction keeps the
+  country rules trivially testable by mocking, and makes swapping in an edge-provided country header
+  (e.g. Cloudflare `CF-IPCountry`) a one-class change.
 - **Typed, exhaustive error mapping.** Domain failures are a `sealed` exception hierarchy; the HTTP
   mapping is an exhaustive `switch`, so adding a failure type without mapping it is a compile error.
 - **Off the event loop.** Controller handlers run on the blocking executor
@@ -188,8 +194,16 @@ com.example.coupon
 ├── api          controllers, DTOs, MapStruct mapper, HTTP exception handlers
 ├── domain       Coupon/CouponRedemption entities, CouponService, sealed exceptions
 ├── repository   Micronaut Data JDBC repositories
-└── geo          GeoLocationService + ip-api.com client + client-IP resolution
+└── geo          GeoLocationService: local DB-IP lookup (primary) + cached ip-api fallback + client-IP resolution
 ```
+
+## Attributions
+
+IP geolocation uses the **IP to Country Lite** database by [DB-IP](https://db-ip.com), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The database file is bundled (gzipped) at
+`src/main/resources/geoip/`. To refresh it, download the latest `dbip-country-lite-YYYY-MM.mmdb.gz`
+from db-ip.com and replace the file (a `.mmdb` works too — the loader handles both via
+`geo.mmdb.resource-path`).
 
 ## Tests
 
