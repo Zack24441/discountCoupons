@@ -1,0 +1,30 @@
+# Production-like local run: PostgreSQL + the packaged application.
+#   1) ./gradlew shadowJar
+#   2) docker compose up --build
+# The app reads its datasource from env vars (no Test Resources in the production jar).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: coupons
+      POSTGRES_USER: coupons
+      POSTGRES_PASSWORD: coupons
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coupons"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATASOURCES_DEFAULT_URL: jdbc:postgresql://postgres:5432/coupons
+      DATASOURCES_DEFAULT_USERNAME: coupons
+      DATASOURCES_DEFAULT_PASSWORD: coupons
+    ports:
+      - "8080:8080"

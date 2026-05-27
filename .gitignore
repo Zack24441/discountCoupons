@@ -1,0 +1,18 @@
+Thumbs.db
+.DS_Store
+.gradle
+build/
+target/
+out/
+.micronaut/
+.idea
+*.iml
+*.ipr
+*.iws
+.project
+.settings
+.classpath
+.factorypath
+
+# Empik recruitment task brief — not redistributed in the public repo.
+zadanie_rekrutacyjne_7.pdf
